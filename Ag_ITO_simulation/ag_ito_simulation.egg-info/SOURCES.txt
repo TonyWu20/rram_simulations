@@ -1,8 +1,0 @@
-README.md
-main.py
-pyproject.toml
-ag_ito_simulation.egg-info/PKG-INFO
-ag_ito_simulation.egg-info/SOURCES.txt
-ag_ito_simulation.egg-info/dependency_links.txt
-ag_ito_simulation.egg-info/requires.txt
-ag_ito_simulation.egg-info/top_level.txt

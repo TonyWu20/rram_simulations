@@ -1,8 +1,8 @@
 # Device 1 layer positions (Å) - Centered in xy
 variable lateral_size equal 80.0
-variable z_nw_bottom   equal 45.7
-variable z_nw_top      equal 202.1
-variable z_ito_bottom equal 205.1
-variable z_ito_top     equal 353.6
-variable z_ag_bottom  equal 356.6
-variable z_ag_top     equal 454.8
+variable z_nw_bottom   equal 36.3
+variable z_nw_top      equal 183.8
+variable z_ito_bottom equal 186.8
+variable z_ito_top     equal 335.3
+variable z_ag_bottom  equal 338.3
+variable z_ag_top     equal 436.5

@@ -10,7 +10,7 @@ boundary        p p f
 # ----------------------------
 # Read the structure
 # ----------------------------
-read_data       device1_centered.data
+read_data       device1_encapsulated.data
 
 # ----------------------------
 # Set masses 
@@ -290,7 +290,10 @@ fix nvt_ag Ag_electrode nvt temp 300.0 300.0 0.1
 run 5000
 unfix nvt_ag
 
-variable Efield equal 0.0001  # Start with weak field
+# Dump trajectory
+dump mig_traj all custom 1000 traj_migration.lammpstrj id type x y z
+dump_modify mig_traj sort id
+variable Efield equal 0.005  # 5 V across 100 nm
 fix             efield_ag Ag_electrode efield 0.0 0.0 -${Efield}
 fix             nvt_field Ag_electrode nvt temp 300.0 300.0 0.1
 
@@ -309,12 +312,9 @@ fix ag_electrode all ave/time 100 10 1000 v_ag_in_ag file ag_in_electrode.txt
 compute com_ag Ag_electrode com
 fix com_track all ave/time 100 10 1000 c_com_ag[1] c_com_ag[2] c_com_ag[3] file com_ag.txt
 
-# Dump trajectory
-dump mig_traj all custom 1000 traj_migration.lammpstrj id type x y z
-dump_modify mig_traj sort id
 
 print "=== Starting migration simulation ==="
-run             50000
+run             300000 # 300 ps
 
 # ----------------------------
 # FINAL OUTPUT
