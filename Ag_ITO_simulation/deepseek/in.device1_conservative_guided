@@ -1,0 +1,262 @@
+# ----------------------------
+# CONSERVATIVE LAMMPS SCRIPT - Device 1
+# GRADUAL APPROACH - NO ATOM LOSS
+# ----------------------------
+
+units           metal
+atom_style      charge
+boundary        p p f
+
+# ----------------------------
+# Read the structure
+# ----------------------------
+read_data       device1_proper.data
+
+# ----------------------------
+# Set masses 
+# ----------------------------
+mass 1 207.2      # Pb
+mass 2 79.904     # Br  
+mass 3 30.0       # MA (coarse-grained)
+mass 4 114.82     # In
+mass 5 118.71     # Sn
+mass 6 16.00      # O
+mass 7 107.87     # Ag
+
+# ----------------------------
+# Region definitions
+# ----------------------------
+include device1_positions_proper.txt
+
+print "Device structure loaded:"
+print "Perovskite NW: ${z_nw_bottom} to ${z_nw_top} Å"
+print "ITO layer: ${z_ito_bottom} to ${z_ito_top} Å" 
+print "Ag electrode: ${z_ag_bottom} to ${z_ag_top} Å"
+region ag_region    block INF INF INF INF ${z_ag_bottom} ${z_ag_top}
+region ito_region   block INF INF INF INF ${z_ito_bottom} ${z_ito_top}
+region nw_region    block INF INF INF INF ${z_nw_bottom} ${z_nw_top}
+
+
+# Groups
+group Ag_electrode type 7
+group Perovskite type 1 2 3
+group ITO_layer type 4 5 6
+variable n_ag_initial equal count(Ag_electrode)
+
+print "Atom counts:"
+print "Perovskite NW: $(count(Perovskite)) atoms"
+print "ITO layer: $(count(ITO_layer)) atoms" 
+print "Ag electrode: $(count(Ag_electrode)) atoms"
+
+# Only z-walls
+variable zmin equal 0
+variable zmax equal lz
+fix wall_bottom all wall/lj126 zlo ${zmin} 10.0 1.0 2.5
+fix wall_top all wall/lj126 zhi ${zmax} 10.0 1.0 2.5
+
+
+
+
+# ----------------------------
+# STAGE 1: ULTRA-CONSERVATIVE MINIMIZATION
+# ----------------------------
+print "=== STAGE 1: Ultra-conservative minimization ==="
+
+# Start with NO electrostatics, very soft LJ
+pair_style      lj/cut 4.0
+pair_coeff      * * 0.0001 4.0
+
+# Set all charges to ZERO initially
+set group all charge 0.0
+
+thermo          100
+thermo_style    custom step cpu temp etotal epair evdwl ecoul press
+thermo_modify   lost warn flush yes
+min_style       cg
+min_modify      line quadratic
+minimize        1.0e-3 1.0e-5 100 1000
+write_data      minimize_first.data
+
+variable natoms equal count(all)
+print "Atoms after Stage 1: ${natoms}"
+
+# ----------------------------
+# STAGE 2: GRADUALLY ADD ELECTROSTATICS
+# ----------------------------
+print "=== STAGE 2: Adding electrostatics gradually ==="
+
+# Switch to electrostatic potential but with VERY low charges
+pair_style      lj/cut/coul/long 8.0
+suffix off
+kspace_style    pppm 1.0e-4
+kspace_modify   slab 3.0
+suffix on
+
+# Very soft parameters
+pair_coeff      * * 0.001 4.0
+
+
+variable natoms equal count(all)
+print "Atoms after Stage 2: ${natoms}"
+
+# ----------------------------
+# NUCLEAR OPTION: LJ-ONLY MINIMIZATION FIRST
+# ----------------------------
+print "=== NUCLEAR OPTION: LJ-only minimization ==="
+
+# Switch to PURE LJ - NO ELECTROSTATICS
+pair_style      lj/cut 8.0
+kspace_style    none
+
+# Conservative LJ parameters
+pair_coeff      * * 0.01 4.0
+pair_coeff      1 2 0.05 3.5
+pair_coeff      2 2 0.03 3.2
+pair_coeff      4 6 0.04 3.4
+pair_coeff      5 6 0.04 3.4
+pair_coeff      6 6 0.02 3.0
+#pair_coeff      7 6 0.03 3.4
+#pair_coeff      7 2 0.03 3.4
+#pair_coeff      7 7 0.02 2.8
+# Force field optimized for filament formation
+pair_coeff      7 7 0.10 2.8    # Strong Ag-Ag for filaments
+pair_coeff      7 1 0.08 3.2    # Ag-Pb: allows displacement
+pair_coeff      7 2 0.06 3.0    # Ag-Br: allows displacement
+pair_coeff      7 3 0.04 3.2    # Ag-MA
+pair_coeff      7 4 0.02 3.4    # Ag-In
+pair_coeff      7 5 0.02 3.4    # Ag-Sn
+pair_coeff      7 6 0.02 3.3    # Ag-O
+
+
+# Set ALL charges to ZERO
+set group all charge 0.0
+
+min_style       cg
+minimize        1.0e-6 1.0e-8 5000 50000
+
+variable natoms equal count(all)
+print "Atoms after LJ-only minimization: ${natoms}"
+
+
+# ----------------------------
+# ULTRA-CONSERVATIVE ELECTROSTATIC INTRODUCTION
+# ----------------------------
+print "=== ULTRA-CONSERVATIVE: Gradual electrostatic introduction ==="
+
+# After successful LJ-only minimization, we have ${natoms} = 24173
+
+# Step 4: Final charges
+set type 1 charge 2.0    # Pb²⁺
+set type 2 charge -1.0   # Br⁻
+set type 4 charge 3.0    # In³⁺
+set type 5 charge 4.0    # Sn⁴⁺
+set type 6 charge -2.0   # O²⁻
+set type 7 charge 1.0    # Ag⁺
+
+minimize        1.0e-6 1.0e-8 2000 20000
+
+variable natoms equal count(all)
+print "Atoms after final charges: ${natoms}"
+# Confine the moveable space to be around the nanowire and the ITO+Ag layers
+#variable confinement_radius equal 25.0
+#variable cylinder_bottom equal ${z_nw_bottom}-2.0
+#region upper_box block EDGE EDGE EDGE EDGE ${z_nw_top} ${z_ag_top}
+##region cylinder_region cylinder z ${nw_center_x} ${nw_center_y} ${confinement_radius} EDGE ${z_nw_top} side in
+#region pseudo_cylinder_region block 17 63 17 63 0.0 ${z_nw_top}
+#region total_shape union 2 upper_box pseudo_cylinder_region
+#fix cyl_wall Ag_electrode wall/region pseudo_cylinder_region lj126 25.0 2.5 5.0
+
+
+# ----------------------------
+# STAGE 5: GRADUAL HEATING - ONLY Ag MOBILE
+# ----------------------------
+print "=== STAGE 5: Gradual heating - Ag ions only ==="
+
+# Freeze everything except Ag
+group mobile subtract all Ag_electrode
+fix freeze_all mobile setforce 0.0 0.0 0.0
+
+
+# Step 6: 300K
+print "=== Heating step 6: 300K ==="
+velocity        Ag_electrode create 10.0 12345
+fix             nvt_6 Ag_electrode nvt temp 10.0 300.0 $(100*dt)
+timestep        0.0001
+run             10000
+unfix nvt_6
+
+# ----------------------------
+# REALISTIC FILAMENT FORMATION
+# ----------------------------
+print "=== REALISTIC FILAMENT FORMATION SIMULATION ==="
+
+# REALISTIC FIELD: 1V across 115nm device
+variable total_thickness equal (${z_ag_top}-${z_nw_bottom})
+variable Efield equal 0.0005  # 0.5 V/Å = 0.00005 V/Å (very gentle push)
+print "Applied field: ${Efield} V/Å (realistic for device operation)"
+
+# Switch to Buckingham for ionic migration
+pair_style      buck/coul/long 12.0
+kspace_style    pppm 1.0e-4
+kspace_modify   slab 3
+
+# Critical Ag-O parameters (from Ag/ITO literature)
+# Softer parameters to prevent structural damage
+pair_coeff      * * 5.0 0.5 0.0    # Default softer
+pair_coeff      7 6 20.0 0.35 2.0   # Ag-O: softer for nanocrack penetration
+pair_coeff      7 2 30.0 0.38 5.0   # Ag-Br: softer for perovskite entry
+pair_coeff      6 6 50.0 0.28 10.0  # O-O: softer to prevent ITO destruction
+
+# Allow structural relaxation
+unfix freeze_all
+group mobile_ito region ito_region
+group mobile_perov region nw_region
+
+# Gentle electric field on Ag ions only
+group Ag_ions region ag_region
+set group Ag_ions charge 1.0
+fix efield Ag_ions efield 0.0 0.0 -${Efield}
+
+# Longer simulation with finer sampling
+timestep 0.005
+fix nvt_ag Ag_ions nvt temp 300.0 300.0 0.1
+
+dump            traj all custom 100 traj_buckingham_conservative.lammpstrj id type x y z
+dump_modify     traj sort id
+run 50000  # 1000 ps (2x longer)
+
+# Enhanced monitoring of nanocrack pathways
+region crack_path block 20.0 30.0 20.0 30.0 ${z_ito_bottom} ${z_ito_top}
+variable ag_in_crack equal count(Ag_ions,crack_path)
+fix crack_monitor all ave/time 500 10 10000 v_ag_in_crack file ag_in_crack.txt
+
+# Monitor Ag concentration profile
+#fix zprofile all ave/spatial 100 1 100 z lower 1.0 density/number file zprofile.txt
+write_data final_filament.data
+
+# Final analysis
+variable ag_in_perov_final equal count(Ag_electrode,nw_region)
+variable ag_in_ito_final equal count(Ag_electrode,ito_region)
+variable ag_moved equal ${n_ag_initial} - count(Ag_electrode,ag_region)
+
+print "=== FINAL RESULTS ==="
+print "Ag atoms that left electrode: ${ag_moved}"
+print "Ag in ITO layer: ${ag_in_ito_final}"
+print "Ag in perovskite: ${ag_in_perov_final}"
+
+if "${ag_in_perov_final} > 0" then "print 'SUCCESS: Ag migration achieved!'"
+if "${ag_in_perov_final} == 0" then "print 'No Ag reached perovskite - model may need structural changes'"
+
+write_data final_ultra_simple.data
+
+# ----------------------------
+# FINAL OUTPUT
+# ----------------------------
+variable natoms_final equal count(all)
+print "=== SIMULATION COMPLETE ==="
+print "Initial atoms: ${natoms}"
+print "Final atoms: ${natoms_final}"
+print "Atom conservation: $(v_natoms_final/v_natoms*100)%"
+
+write_data      final_stable.data
+print "Final configuration saved to final_stable.data"

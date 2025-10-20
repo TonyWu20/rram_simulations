@@ -1,0 +1,329 @@
+# ----------------------------
+# CONSERVATIVE LAMMPS SCRIPT - Device 1
+# GRADUAL APPROACH - NO ATOM LOSS
+# ----------------------------
+
+units           metal
+atom_style      charge
+boundary        p p f
+
+# ----------------------------
+# Read the structure
+# ----------------------------
+read_data       device1_centered.data
+
+# ----------------------------
+# Set masses 
+# ----------------------------
+mass 1 207.2      # Pb
+mass 2 79.904     # Br  
+mass 3 30.0       # MA (coarse-grained)
+mass 4 114.82     # In
+mass 5 118.71     # Sn
+mass 6 16.00      # O
+mass 7 107.87     # Ag
+
+# ----------------------------
+# Region definitions
+# ----------------------------
+include device1_positions.txt
+
+print "Device structure loaded:"
+print "Perovskite NW: ${z_nw_bottom} to ${z_nw_top} Å"
+print "ITO layer: ${z_ito_bottom} to ${z_ito_top} Å" 
+print "Ag electrode: ${z_ag_bottom} to ${z_ag_top} Å"
+region ag_region    block INF INF INF INF ${z_ag_bottom} ${z_ag_top}
+region ito_region   block INF INF INF INF ${z_ito_bottom} ${z_ito_top}
+region nw_region    block INF INF INF INF ${z_nw_bottom} ${z_nw_top}
+
+
+# Groups
+group Ag_electrode type 7
+group Perovskite type 1 2 3
+group ITO_layer type 4 5 6
+
+print "Atom counts:"
+print "Perovskite NW: $(count(Perovskite)) atoms"
+print "ITO layer: $(count(ITO_layer)) atoms" 
+print "Ag electrode: $(count(Ag_electrode)) atoms"
+
+# ----------------------------
+# STAGE 1: ULTRA-CONSERVATIVE MINIMIZATION
+# ----------------------------
+print "=== STAGE 1: Ultra-conservative minimization ==="
+
+# Start with NO electrostatics, very soft LJ
+pair_style      lj/cut 4.0
+pair_coeff      * * 0.0001 4.0
+
+# Set all charges to ZERO initially
+set group all charge 0.0
+
+thermo          100
+thermo_style    custom step temp etotal epair evdwl ecoul press
+#thermo_modify   lost ignore flush yes
+min_style       cg
+min_modify      line quadratic
+minimize        1.0e-3 1.0e-5 100 1000
+
+variable natoms equal count(all)
+print "Atoms after Stage 1: ${natoms}"
+
+# ----------------------------
+# STAGE 2: GRADUALLY ADD ELECTROSTATICS
+# ----------------------------
+print "=== STAGE 2: Adding electrostatics gradually ==="
+
+# Switch to electrostatic potential but with VERY low charges
+pair_style      lj/cut/coul/long 8.0
+suffix off
+kspace_style    pppm 1.0e-4
+kspace_modify   slab 3.0
+suffix on
+
+# Very soft parameters
+pair_coeff      * * 0.001 4.0
+
+# Set very small charges
+set type 1 charge 0.1    # Pb
+set type 2 charge -0.1   # Br
+set type 3 charge 0.0    # MA
+set type 4 charge 0.1    # In  
+set type 5 charge 0.1    # Sn
+set type 6 charge -0.1   # O
+set type 7 charge 0.1    # Ag
+
+min_style       cg
+minimize        1.0e-4 1.0e-6 100 1000
+
+variable natoms equal count(all)
+print "Atoms after Stage 2: ${natoms}"
+
+# ----------------------------
+# STAGE 3: INCREASE CHARGES GRADUALLY
+# ----------------------------
+print "=== STAGE 3: Increasing charges ==="
+
+# Increase charges step by step
+set type 1 charge 0.5    # Pb
+set type 2 charge -0.5   # Br
+set type 4 charge 0.5    # In
+set type 5 charge 0.5    # Sn  
+set type 6 charge -0.5   # O
+set type 7 charge 0.5    # Ag
+
+min_style       cg
+minimize        1.0e-4 1.0e-6 100 1000
+
+variable natoms equal count(all)
+print "Atoms after Stage 3: ${natoms}"
+# ----------------------------
+# NUCLEAR OPTION: LJ-ONLY MINIMIZATION FIRST
+# ----------------------------
+print "=== NUCLEAR OPTION: LJ-only minimization ==="
+
+# Switch to PURE LJ - NO ELECTROSTATICS
+pair_style      lj/cut 8.0
+kspace_style    none
+
+# Conservative LJ parameters
+pair_coeff      * * 0.01 4.0
+pair_coeff      1 2 0.05 3.5
+pair_coeff      2 2 0.03 3.2
+pair_coeff      4 6 0.04 3.4
+pair_coeff      5 6 0.04 3.4
+pair_coeff      6 6 0.02 3.0
+pair_coeff      7 6 0.03 3.4
+pair_coeff      7 2 0.03 3.4
+pair_coeff      7 7 0.02 2.8
+
+# Set ALL charges to ZERO
+set group all charge 0.0
+
+min_style       cg
+minimize        1.0e-6 1.0e-8 5000 50000
+
+variable natoms equal count(all)
+print "Atoms after LJ-only minimization: ${natoms}"
+
+# ----------------------------
+# ULTRA-CONSERVATIVE ELECTROSTATIC INTRODUCTION
+# ----------------------------
+print "=== ULTRA-CONSERVATIVE: Gradual electrostatic introduction ==="
+
+# After successful LJ-only minimization, we have ${natoms} = 24173
+
+# Step 1: Very small charges
+set type 1 charge 0.1    # Pb
+set type 2 charge -0.05  # Br
+set type 4 charge 0.15   # In
+set type 5 charge 0.2    # Sn
+set type 6 charge -0.1   # O
+set type 7 charge 0.05   # Ag
+
+min_style       cg
+minimize        1.0e-5 1.0e-7 1000 10000
+
+variable natoms equal count(all)
+print "Atoms after tiny charges: ${natoms}"
+if "${natoms} < 24173" then "write_data debug_tiny_charges.data"
+
+# Step 2: Small charges
+set type 1 charge 0.5    # Pb
+set type 2 charge -0.25  # Br
+set type 4 charge 0.75   # In
+set type 5 charge 1.0    # Sn
+set type 6 charge -0.5   # O
+set type 7 charge 0.25   # Ag
+
+minimize        1.0e-5 1.0e-7 1000 10000
+
+variable natoms equal count(all)
+print "Atoms after small charges: ${natoms}"
+if "${natoms} < 24173" then "write_data debug_small_charges.data"
+
+# Step 3: Medium charges
+set type 1 charge 1.0    # Pb
+set type 2 charge -0.5   # Br
+set type 4 charge 1.5    # In
+set type 5 charge 2.0    # Sn
+set type 6 charge -1.0   # O
+set type 7 charge 0.5    # Ag
+
+minimize        1.0e-6 1.0e-8 1000 10000
+
+variable natoms equal count(all)
+print "Atoms after medium charges: ${natoms}"
+if "${natoms} < 24173" then "write_data debug_medium_charges.data"
+
+# Step 4: Final charges
+set type 1 charge 2.0    # Pb²⁺
+set type 2 charge -1.0   # Br⁻
+set type 4 charge 3.0    # In³⁺
+set type 5 charge 4.0    # Sn⁴⁺
+set type 6 charge -2.0   # O²⁻
+set type 7 charge 1.0    # Ag⁺
+
+minimize        1.0e-6 1.0e-8 2000 20000
+
+variable natoms equal count(all)
+print "Atoms after final charges: ${natoms}"
+
+# ----------------------------
+# STAGE 5: GRADUAL HEATING - ONLY Ag MOBILE
+# ----------------------------
+print "=== STAGE 5: Gradual heating - Ag ions only ==="
+
+# Freeze everything except Ag
+group mobile subtract all Ag_electrode
+fix freeze_all mobile setforce 0.0 0.0 0.0
+
+
+# Step 1: 1K
+print "=== Heating step 1: 1K ==="
+velocity        Ag_electrode create 1.0 12345
+fix             nvt_1 Ag_electrode nvt temp 1.0 1.0 0.1
+timestep        0.0005
+run             500
+unfix nvt_1
+
+# Step 2: 10K
+print "=== Heating step 2: 10K ==="
+velocity        Ag_electrode create 10.0 12345
+fix             nvt_2 Ag_electrode nvt temp 10.0 10.0 0.1
+run             1000
+unfix nvt_2
+
+# Step 3: 50K
+print "=== Heating step 3: 50K ==="
+velocity        Ag_electrode create 50.0 12345
+fix             nvt_3 Ag_electrode nvt temp 50.0 50.0 0.1
+run             2000
+unfix nvt_3
+
+# Step 4: 100K
+print "=== Heating step 4: 100K ==="
+velocity        Ag_electrode create 100.0 12345
+fix             nvt_4 Ag_electrode nvt temp 100.0 100.0 0.1
+run             2000
+unfix nvt_4
+
+# Step 5: 200K
+print "=== Heating step 5: 200K ==="
+velocity        Ag_electrode create 200.0 12345
+fix             nvt_5 Ag_electrode nvt temp 200.0 200.0 0.1
+run             2000
+unfix nvt_5
+
+# Step 6: 300K
+print "=== Heating step 6: 300K ==="
+velocity        Ag_electrode create 300.0 12345
+fix             nvt_6 Ag_electrode nvt temp 300.0 300.0 0.1
+timestep        0.001
+run             5000
+unfix nvt_6
+
+# ----------------------------
+# STAGE 6: APPLY ELECTRIC FIELD
+# ----------------------------
+print "=== STAGE 6: Applying electric field ==="
+# Freeze everything except Ag
+group mobile subtract all Ag_electrode
+fix freeze_all mobile setforce 0.0 0.0 0.0
+# Add walls to prevent atoms from escaping in z-direction
+variable zmin equal 0
+variable zmax equal lz
+fix wall_bottom all wall/lj126 zlo ${zmin} 0.1 1.0 1.0
+fix wall_top all wall/lj126 zhi ${zmax} 0.1 1.0 1.0
+
+# CRITICAL: Create a STATIC group for MSD that won't change
+# Select a subset of Ag atoms that will stay in the electrode
+region static_ag_region block INF INF INF INF ${z_ag_bottom} ${z_ag_top}
+group Ag_static region static_ag_region
+variable n_static equal count(Ag_static)
+print "Static MSD group: ${n_static} Ag atoms (will not migrate)"
+
+# Gradual heating
+thermo 100
+velocity Ag_electrode create 300.0 12345
+fix nvt_ag Ag_electrode nvt temp 300.0 300.0 0.1
+run 5000
+unfix nvt_ag
+
+variable Efield equal 0.0001  # Start with weak field
+fix             efield_ag Ag_electrode efield 0.0 0.0 -${Efield}
+fix             nvt_field Ag_electrode nvt temp 300.0 300.0 0.1
+
+# Simple analysis
+#compute         msd_ag Ag_electrode msd
+variable        ag_in_perov equal count(Ag_electrode,nw_region)
+variable        ag_in_ito equal count(Ag_electrode,ito_region)
+variable        ag_in_ag equal count(Ag_electrode,ag_region)
+
+#fix msd_out all ave/time 100 10 1000 c_msd_ag[4] file msd_ag_ions.txt
+fix ag_perov all ave/time 100 10 1000 v_ag_in_perov file ag_in_perovskite.txt
+fix ag_ito all ave/time 100 10 1000 v_ag_in_ito file ag_in_ito.txt
+fix ag_electrode all ave/time 100 10 1000 v_ag_in_ag file ag_in_electrode.txt
+
+# 3. Track center of mass of ALL Ag atoms
+compute com_ag Ag_electrode com
+fix com_track all ave/time 100 10 1000 c_com_ag[1] c_com_ag[2] c_com_ag[3] file com_ag.txt
+
+# Dump trajectory
+dump mig_traj all custom 1000 traj_migration.lammpstrj id type x y z
+dump_modify mig_traj sort id
+
+print "=== Starting migration simulation ==="
+run             50000
+
+# ----------------------------
+# FINAL OUTPUT
+# ----------------------------
+variable natoms_final equal count(all)
+print "=== SIMULATION COMPLETE ==="
+print "Initial atoms: ${natoms}"
+print "Final atoms: ${natoms_final}"
+print "Atom conservation: $(v_natoms_final/v_natoms*100)%"
+
+write_data      final_stable.data
+print "Final configuration saved to final_stable.data"
