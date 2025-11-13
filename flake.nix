@@ -1,89 +1,56 @@
 {
-  description = "A very basic flake";
+  description = "Develop Python on Nix with uv";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
-    pyproject-nix = {
-      url = "github:pyproject-nix/pyproject.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    uv2nix = {
-      url = "github:pyproject-nix/uv2nix";
-      inputs.pyproject-nix.follows = "pyproject-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    pyproject-build-systems = {
-      url = "github:pyproject-nix/build-system-pkgs";
-      inputs.pyproject-nix.follows = "pyproject-nix";
-      inputs.uv2nix.follows = "uv2nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    lammps.url = "github:TonyWu20/lammps_flake";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
   };
 
-  outputs = { self, nixpkgs, pyproject-nix, uv2nix, pyproject-build-systems, lammps, }:
+  outputs =
+    { nixpkgs, ... }:
     let
-      systems = [ "x86_64-linux" "aarch64-darwin" ];
       inherit (nixpkgs) lib;
       forAllSystems = lib.genAttrs lib.systems.flakeExposed;
-      workspace = uv2nix.lib.workspace.loadWorkspace { workspaceRoot = ./.; };
-      overlay = workspace.mkPyprojectOverlay {
-        sourcePreference = "wheel";
-      };
-      editableOverlay = workspace.mkEditablePyprojectOverlay {
-        root = "$REPO_ROOT";
-      };
-      pythonSets = forAllSystems (
-        system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          python = pkgs.python3;
-        in
-        (pkgs.callPackage pyproject-nix.build.packages {
-          inherit python;
-        }).overrideScope
-          (
-            lib.composeManyExtensions [
-              pyproject-build-systems.overlays.wheel
-              overlay
-            ]
-          )
-      );
     in
     {
       devShells = forAllSystems (
         system:
         let
-          pkgs = import nixpkgs { inherit system; };
-          pythonSet = pythonSets.${system}.overrideScope editableOverlay;
-          virtualenv = pythonSet.mkVirtualEnv "Ag_ITO_simulation" workspace.deps.all;
-          lmp = lammps.packages.${system}.default;
+          pkgs = nixpkgs.legacyPackages.${system};
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs;[
-              virtualenv
-              pkgs.uv
-              python313Packages.numpy
-              lmp
-            ];
             env = {
-              UV_NO_SYNC = "1";
-              UV_PYTHON = pythonSet.python.interpreter;
-              UV_PYTHON_DOWNLOADS = "never";
-            };
-            env = {
-              LD_LIBRARY_PATH = lib.makeLibraryPath (pkgs.pythonManylinuxPackages.manylinux1 ++ [
-                pkgs.zstd
-                pkgs.stdenv.cc.cc.lib
+              LD_LIBRARY_PATH = with pkgs;lib.makeLibraryPath (pkgs.pythonManylinuxPackages.manylinux1 ++ [
+                zstd
+                stdenv.cc.cc.lib
+                fontconfig
+                freetype
+                libx11
+                glib # libglib-2.0.so.0
+                libGL # libGL.so.1
+                libxkbcommon # libxkbcommon.so.0
+                dbus
+                krb5
+                libdrm
               ]);
             };
+            buildInputs = with pkgs; [
+              zstd
+              stdenv.cc.cc.lib
+              fontconfig
+              libx11
+              glib # libglib-2.0.so.0
+              libGL # libGL.so.1
+              libxkbcommon # libxkbcommon.so.0
+            ];
+            packages = [
+              pkgs.python3
+              pkgs.uv
+            ];
             shellHook = ''
               unset PYTHONPATH
-              export REPO_ROOT=$(git rev-parse --show-toplevel)
-              . ${virtualenv}/bin/activate
+              uv sync
+              . .venv/bin/activate
             '';
           };
         }
